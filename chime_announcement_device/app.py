@@ -27,7 +27,11 @@ state = DeviceState()
 scheduler = Scheduler(DATA, AUDIO, state, logs)
 scheduler.start()
 
-def logged_in(): return bool(session.get("user"))
+def logged_in():
+    return (
+        bool(session.get("user"))
+        and session.get("auth_version") == auth.session_version
+    )
 def require_login():
     if not logged_in(): return redirect(url_for("login"))
     if auth.must_change and request.endpoint not in ("password", "logout", "static"):
@@ -44,7 +48,9 @@ def guard():
 def login():
     if request.method == "POST":
         if auth.verify(request.form.get("username",""), request.form.get("password","")):
-            session.clear(); session["user"] = auth.username
+            session.clear()
+            session["user"] = auth.username
+            session["auth_version"] = auth.session_version
             return redirect(url_for("password" if auth.must_change else "index"))
         flash("ユーザー名またはパスワードが違います。", "error")
     return render_template("login.html")
