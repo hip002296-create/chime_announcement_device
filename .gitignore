@@ -1,0 +1,9 @@
+# Python キャッシュファイル
+__pycache__/
+*.py[cod]
+
+# ログイン設定ファイル
+chime_announcement_device/instance/login.ini
+
+# ネットワーク設定ファイル
+chime_announcement_device/instance/network.ini
