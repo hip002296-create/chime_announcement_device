@@ -1,1 +1,127 @@
-{% extends "base.html" %}{% block content %}<h2>予約管理</h2><section class="panel"><h3>予約登録（最大50件）</h3><form method="post" class="grid"><label>予約名<input name="name" required></label><label>時刻<input type="time" name="time" step="1" required></label><label>繰り返し<select name="repeat"><option value="daily">毎日</option><option value="weekday">平日</option><option value="weekly">曜日指定</option><option value="once">1回だけ</option></select></label><label>1回だけの日付<input type="date" name="date"></label><label>有効開始日<input type="date" name="start_date"></label><label>有効終了日<input type="date" name="end_date"></label><label>音声<select name="audio" required>{% for f in audio_files %}<option>{{f}}</option>{% endfor %}</select></label><label>予約音量（%）<input type="number" name="volume" min="0" max="100" value="100"></label><fieldset><legend>曜日指定</legend>{% for i,d in enumerate(['月','火','水','木','金','土','日']) %}<label class="inline"><input type="checkbox" name="weekdays" value="{{i}}">{{d}}</label>{% endfor %}</fieldset><button class="primary">登録</button></form></section><section class="panel"><h3>登録済み予約</h3><table><tr><th>番号</th><th>名前</th><th>時刻</th><th>繰り返し</th><th>音声</th><th>音量</th><th>状態</th><th>操作</th></tr>{% for r in items %}<tr><td>{{r.id}}</td><td>{{r.name}}</td><td>{{r.time}}</td><td>{{r.repeat}}</td><td>{{r.audio}}</td><td>{{r.volume}}%</td><td>{{'有効' if r.enabled else '無効'}}</td><td><form class="inlineform" method="post" action="/reservations/{{r.id}}/toggle"><button>切替</button></form><form class="inlineform" method="post" action="/reservations/{{r.id}}/delete" onsubmit="return confirm('削除しますか？')"><button class="danger">削除</button></form></td></tr>{% endfor %}</table></section>{% endblock %}
+
+{% extends "base.html" %}
+
+{% block content %}
+<h2>予約管理</h2>
+
+<section class="panel">
+    {% if edit_item %}
+    <h3>予約変更（予約番号：{{ edit_item.id }}）</h3>
+    <form method="post" action="{{ url_for('reservation_edit', rid=edit_item.id) }}" class="grid">
+    {% else %}
+    <h3>予約登録（最大50件）</h3>
+    <form method="post" action="{{ url_for('reservations') }}" class="grid">
+    {% endif %}
+
+        <label>
+            予約名
+            <input name="name" required value="{{ edit_item.name if edit_item else '' }}">
+        </label>
+
+        <label>
+            時刻
+            <input type="time" name="time" step="1" required value="{{ edit_item.time if edit_item else '' }}">
+        </label>
+
+        <label>
+            繰り返し
+            <select name="repeat">
+                <option value="daily" {% if edit_item and edit_item.repeat == 'daily' %}selected{% endif %}>毎日</option>
+                <option value="weekday" {% if edit_item and edit_item.repeat == 'weekday' %}selected{% endif %}>平日</option>
+                <option value="weekly" {% if edit_item and edit_item.repeat == 'weekly' %}selected{% endif %}>曜日指定</option>
+                <option value="once" {% if edit_item and edit_item.repeat == 'once' %}selected{% endif %}>1回だけ</option>
+            </select>
+        </label>
+
+        <label>
+            1回だけの日付
+            <input type="date" name="date" value="{{ edit_item.date if edit_item else '' }}">
+        </label>
+
+        <label>
+            有効開始日
+            <input type="date" name="start_date" value="{{ edit_item.start_date if edit_item else '' }}">
+        </label>
+
+        <label>
+            有効終了日
+            <input type="date" name="end_date" value="{{ edit_item.end_date if edit_item else '' }}">
+        </label>
+
+        <label>
+            音声
+            <select name="audio" required>
+                {% for f in audio_files %}
+                <option value="{{ f }}" {% if edit_item and edit_item.audio == f %}selected{% endif %}>{{ f }}</option>
+                {% endfor %}
+            </select>
+        </label>
+
+        <label>
+            予約音量（%）
+            <input type="number" name="volume" min="0" max="100" value="{{ edit_item.volume if edit_item else 100 }}" required>
+        </label>
+
+        <fieldset>
+            <legend>曜日指定</legend>
+            {% for i, d in enumerate(['月','火','水','木','金','土','日']) %}
+            <label class="inline">
+                <input type="checkbox" name="weekdays" value="{{ i }}"
+                    {% if edit_item and i in edit_item.weekdays %}checked{% endif %}>
+                {{ d }}
+            </label>
+            {% endfor %}
+        </fieldset>
+
+        {% if edit_item %}
+        <button class="primary">変更を保存</button>
+        <a href="{{ url_for('reservations') }}">キャンセル</a>
+        {% else %}
+        <button class="primary">登録</button>
+        {% endif %}
+    </form>
+</section>
+
+<section class="panel">
+    <h3>登録済み予約</h3>
+
+    <table>
+        <tr>
+            <th>番号</th>
+            <th>名前</th>
+            <th>時刻</th>
+            <th>繰り返し</th>
+            <th>音声</th>
+            <th>音量</th>
+            <th>状態</th>
+            <th>操作</th>
+        </tr>
+
+        {% for r in items %}
+        <tr>
+            <td>{{ r.id }}</td>
+            <td>{{ r.name }}</td>
+            <td>{{ r.time }}</td>
+            <td>{{ r.repeat }}</td>
+            <td>{{ r.audio }}</td>
+            <td>{{ r.volume }}%</td>
+            <td>{{ '有効' if r.enabled else '無効' }}</td>
+            <td>
+                <a href="{{ url_for('reservation_edit', rid=r.id) }}">変更</a>
+
+                <form class="inlineform" method="post"
+                      action="{{ url_for('reservation_toggle', rid=r.id) }}">
+                    <button>切替</button>
+                </form>
+
+                <form class="inlineform" method="post"
+                      action="{{ url_for('reservation_delete', rid=r.id) }}"
+                      onsubmit="return confirm('削除しますか？')">
+                    <button class="danger">削除</button>
+                </form>
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+</section>
+{% endblock %}

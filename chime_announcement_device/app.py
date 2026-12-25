@@ -248,6 +248,7 @@ def reservation_edit(rid):
         edit_item=target
     )
 
+@app.post("/reservations/<int:rid>/delete")
 def reservation_delete(rid):
     items=scheduler.load(); items=[x for x in items if int(x["id"])!=rid]; scheduler.save(items)
     logs.add("reservation",f"予約削除: {rid}"); return redirect(url_for("reservations"))
