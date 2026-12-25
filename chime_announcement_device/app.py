@@ -127,15 +127,28 @@ def build_reservation(form, reservation_id, enabled):
     else:
         date = ""
 
+        # 有効期間は開始日と終了日の両方を指定するか、
+        # 両方とも未指定（期間なし）にする。
+        if bool(start_date) != bool(end_date):
+            raise ValueError(
+                "有効期間を設定する場合は、開始日と終了日の両方を指定してください。"
+            )
+
+        # 開始日と終了日の形式を確認する。
         for value in (start_date, end_date):
             if value:
                 try:
                     datetime.strptime(value, "%Y-%m-%d")
                 except ValueError:
-                    raise ValueError("有効期間の日付が正しくありません。")
+                    raise ValueError(
+                        "有効期間の日付が正しくありません。"
+                    )
 
+        # 開始日が終了日より後になっていないか確認する。
         if start_date and end_date and start_date > end_date:
-            raise ValueError("開始日は終了日以前にしてください。")
+            raise ValueError(
+                "開始日は終了日以前にしてください。"
+            )
 
         if repeat == "weekly":
             try:
