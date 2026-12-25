@@ -76,26 +76,202 @@ def index():
     net = read_ini(NET_INI, "Network", {"hostname":"chime-device","ip_mode":"dhcp","ssid":""})
     return render_template("index.html", state=snap, net=net, reservations=scheduler.load()[:5], logs=logs.all()[:8])
 
-@app.route("/reservations", methods=["GET","POST"])
+
+def build_reservation(form, reservation_id, enabled):
+    """フォーム入力を検証し、予約データを作成する。"""
+    name = form.get("name", "").strip()
+    tm = form.get("time", "")
+    selected_repeat = form.get("repeat", "")
+    audio = form.get("audio", "")
+
+    if not name:
+        raise ValueError("予約名を入力してください。")
+
+    if selected_repeat not in (
+        "once", "daily", "weekday", "holiday", "weekly"
+    ):
+        raise ValueError("繰り返し設定が正しくありません。")
+
+    # 休日は内部的に曜日指定として保存する。
+    repeat = "weekly" if selected_repeat == "holiday" else selected_repeat
+
+    try:
+        datetime.strptime(tm, "%H:%M:%S")
+    except ValueError:
+        raise ValueError("再生時刻は時・分・秒で指定してください。")
+
+    if not audio or Path(audio).name != audio:
+        raise ValueError("音声ファイルの指定が正しくありません。")
+
+    if not (AUDIO / audio).is_file():
+        raise ValueError("指定された音声ファイルがありません。")
+
+    try:
+        volume = int(form.get("volume", "100"))
+    except ValueError:
+        raise ValueError("音量は整数で指定してください。")
+
+    if not 0 <= volume <= 100:
+        raise ValueError("音量は0～100の範囲で指定してください。")
+
+    date = form.get("date", "")
+    start_date = form.get("start_date", "")
+    end_date = form.get("end_date", "")
+    weekdays = []
+
+    if repeat == "once":
+        if not date:
+            raise ValueError("1回だけの予約日は必須です。")
+
+        try:
+            datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("予約日が正しくありません。")
+
+        start_date = ""
+        end_date = ""
+
+    else:
+        date = ""
+
+        # 有効期間は開始日と終了日の両方を指定するか、
+        # 両方とも未指定（期間なし）にする。
+        if bool(start_date) != bool(end_date):
+            raise ValueError(
+                "有効期間を設定する場合は、開始日と終了日の両方を指定してください。"
+            )
+
+        # 開始日と終了日の形式を確認する。
+        for value in (start_date, end_date):
+            if value:
+                try:
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError:
+                    raise ValueError(
+                        "有効期間の日付が正しくありません。"
+                    )
+
+        # 開始日が終了日より後になっていないか確認する。
+        if start_date and end_date and start_date > end_date:
+            raise ValueError(
+                "開始日は終了日以前にしてください。"
+            )
+
+        if repeat == "weekly":
+            if selected_repeat == "holiday":
+                # 休日：土曜日・日曜日
+                weekdays = [5, 6]
+            else:
+                try:
+                    weekdays = [
+                        int(x) for x in form.getlist("weekdays")
+                    ]
+                except ValueError:
+                    raise ValueError("曜日の指定が正しくありません。")
+
+            if not weekdays:
+                raise ValueError("曜日を1つ以上選択してください。")
+
+            if len(set(weekdays)) != len(weekdays):
+                raise ValueError("曜日が重複しています。")
+
+            if any(x < 0 or x > 6 for x in weekdays):
+                raise ValueError("曜日の指定が正しくありません。")
+
+        else:
+            weekdays = []
+
+    return {
+        "id": reservation_id,
+        "name": name,
+        "time": tm,
+        "audio": audio,
+        "repeat": repeat,
+        "date": date,
+        "weekdays": weekdays,
+        "start_date": start_date,
+        "end_date": end_date,
+        "volume": volume,
+        "enabled": enabled,
+    }
+
+@app.route("/reservations", methods=["GET", "POST"])
 def reservations():
     items = scheduler.load()
+
     if request.method == "POST":
         try:
-            if len(items) >= 50: raise ValueError("予約は最大50件です。")
-            name=request.form["name"].strip(); tm=request.form["time"]; audio=request.form["audio"]
-            if not name: raise ValueError("予約名を入力してください。")
-            datetime.strptime(tm,"%H:%M:%S")
-            if not (AUDIO / audio).is_file(): raise ValueError("音声ファイルがありません。")
-            repeat=request.form["repeat"]
-            r={"id":max([int(x["id"]) for x in items],default=0)+1,"name":name,"time":tm,"audio":audio,
-               "repeat":repeat,"date":request.form.get("date",""),"weekdays":[int(x) for x in request.form.getlist("weekdays")],
-               "start_date":request.form.get("start_date",""),"end_date":request.form.get("end_date",""),
-               "volume":max(0,min(100,int(request.form.get("volume",100)))),"enabled":True}
-            items.append(r); scheduler.save(items); logs.add("reservation",f"予約登録: {name}")
-            flash("予約を登録しました。","success")
-        except Exception as e: flash(f"登録できません: {e}","error")
+            if len(items) >= 50:
+                raise ValueError("予約は最大50件です。")
+
+            new_id = max(
+                (int(x["id"]) for x in items),
+                default=0
+            ) + 1
+
+            reservation = build_reservation(
+                request.form,
+                new_id,
+                True
+            )
+
+            items.append(reservation)
+            scheduler.save(items)
+            logs.add("reservation", f"予約登録: {reservation['name']}")
+            flash("予約を登録しました。", "success")
+
+        except (ValueError, KeyError) as e:
+            flash(f"登録できません: {e}", "error")
+
         return redirect(url_for("reservations"))
-    return render_template("reservations.html", items=items, audio_files=sorted(p.name for p in AUDIO.glob("*.mp3")))
+
+    return render_template(
+        "reservations.html",
+        items=items,
+        audio_files=sorted(p.name for p in AUDIO.glob("*.mp3")),
+        edit_item=None
+    )
+
+
+@app.route("/reservations/<int:rid>/edit", methods=["GET", "POST"])
+def reservation_edit(rid):
+    items = scheduler.load()
+    target = next(
+        (x for x in items if int(x["id"]) == rid),
+        None
+    )
+
+    if target is None:
+        flash("変更対象の予約が見つかりません。", "error")
+        return redirect(url_for("reservations"))
+
+    if request.method == "POST":
+        try:
+            updated = build_reservation(
+                request.form,
+                rid,
+                target.get("enabled", True)
+            )
+
+            for index, item in enumerate(items):
+                if int(item["id"]) == rid:
+                    items[index] = updated
+                    break
+
+            scheduler.save(items)
+            logs.add("reservation", f"予約変更: {updated['name']}")
+            flash("予約を変更しました。", "success")
+            return redirect(url_for("reservations"))
+
+        except (ValueError, KeyError) as e:
+            flash(f"変更できません: {e}", "error")
+
+    return render_template(
+        "reservations.html",
+        items=items,
+        audio_files=sorted(p.name for p in AUDIO.glob("*.mp3")),
+        edit_item=target
+    )
 
 @app.post("/reservations/<int:rid>/delete")
 def reservation_delete(rid):

@@ -1,0 +1,15 @@
+[
+  {
+    "id": 1,
+    "name": "tmp",
+    "time": "15:14:32",
+    "audio": "sample_announcement.mp3",
+    "repeat": "daily",
+    "date": "",
+    "weekdays": [],
+    "start_date": "",
+    "end_date": "",
+    "volume": 100,
+    "enabled": true
+  }
+]
