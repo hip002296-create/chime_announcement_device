@@ -81,14 +81,19 @@ def build_reservation(form, reservation_id, enabled):
     """フォーム入力を検証し、予約データを作成する。"""
     name = form.get("name", "").strip()
     tm = form.get("time", "")
-    repeat = form.get("repeat", "")
+    selected_repeat = form.get("repeat", "")
     audio = form.get("audio", "")
 
     if not name:
         raise ValueError("予約名を入力してください。")
 
-    if repeat not in ("once", "daily", "weekday", "weekly"):
+    if selected_repeat not in (
+        "once", "daily", "weekday", "holiday", "weekly"
+    ):
         raise ValueError("繰り返し設定が正しくありません。")
+
+    # 休日は内部的に曜日指定として保存する。
+    repeat = "weekly" if selected_repeat == "holiday" else selected_repeat
 
     try:
         datetime.strptime(tm, "%H:%M:%S")
@@ -117,10 +122,12 @@ def build_reservation(form, reservation_id, enabled):
     if repeat == "once":
         if not date:
             raise ValueError("1回だけの予約日は必須です。")
+
         try:
             datetime.strptime(date, "%Y-%m-%d")
         except ValueError:
             raise ValueError("予約日が正しくありません。")
+
         start_date = ""
         end_date = ""
 
@@ -151,10 +158,16 @@ def build_reservation(form, reservation_id, enabled):
             )
 
         if repeat == "weekly":
-            try:
-                weekdays = [int(x) for x in form.getlist("weekdays")]
-            except ValueError:
-                raise ValueError("曜日の指定が正しくありません。")
+            if selected_repeat == "holiday":
+                # 休日：土曜日・日曜日
+                weekdays = [5, 6]
+            else:
+                try:
+                    weekdays = [
+                        int(x) for x in form.getlist("weekdays")
+                    ]
+                except ValueError:
+                    raise ValueError("曜日の指定が正しくありません。")
 
             if not weekdays:
                 raise ValueError("曜日を1つ以上選択してください。")
@@ -181,7 +194,6 @@ def build_reservation(form, reservation_id, enabled):
         "volume": volume,
         "enabled": enabled,
     }
-
 
 @app.route("/reservations", methods=["GET", "POST"])
 def reservations():
